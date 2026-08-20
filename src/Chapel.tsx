@@ -48,6 +48,8 @@ const COLS = 4; // počet sloupců
 const ROWS = 4; // počet řádků  (COLS * ROWS = počet dílků)
 const JITTER = 0.4; // nepravidelnost dílků (0 = pravidelná mřížka)
 const ALPHA_THRESHOLD = 10; // práh průhlednosti
+const TIME_LIMIT = 90; // časový limit hry (s)
+const SHOW_GRID = false; // zobrazit bílou mřížku slotů (true = ano, false = ne)
 
 interface MaskEnv {
   mask: Uint8Array;
@@ -337,9 +339,10 @@ class GameEngine {
   private dragOffX = 0;
   private dragOffY = 0;
   private won = false;
+  private locked = false;
 
   private onPointerDown = (e: PointerEvent): void => {
-    if (this.won) return;
+    if (this.won || this.locked) return;
     e.preventDefault();
     const { x, y } = this.pointerPos(e);
 
@@ -479,19 +482,21 @@ class GameEngine {
     g.fillStyle = "rgba(16, 18, 22, 0.62)";
     g.fillRect(bx, by, bw, bh);
 
-    // Obrysy slotů (mřížka prosvítá dírou v bg.png).
-    g.strokeStyle = "rgba(255, 255, 255, 0.3)";
-    g.lineWidth = 1;
-    for (const s of this.slices) {
-      g.beginPath();
-      s.polygon.forEach((pt, i) => {
-        const x = this.boardLeft + pt.x * this.scale;
-        const y = this.boardTop + pt.y * this.scale;
-        if (i === 0) g.moveTo(x, y);
-        else g.lineTo(x, y);
-      });
-      g.closePath();
-      g.stroke();
+    // Bílá mřížka slotů – konfigurovatelně (SHOW_GRID).
+    if (SHOW_GRID) {
+      g.strokeStyle = "rgba(255, 255, 255, 0.3)";
+      g.lineWidth = 1;
+      for (const s of this.slices) {
+        g.beginPath();
+        s.polygon.forEach((pt, i) => {
+          const x = this.boardLeft + pt.x * this.scale;
+          const y = this.boardTop + pt.y * this.scale;
+          if (i === 0) g.moveTo(x, y);
+          else g.lineTo(x, y);
+        });
+        g.closePath();
+        g.stroke();
+      }
     }
 
     this.gridCanvas = c;
@@ -610,8 +615,15 @@ class GameEngine {
     this.render();
   }
 
+  lock(): void {
+    this.locked = true;
+    this.dragging = null;
+    this.render();
+  }
+
   reset(): void {
     this.won = false;
+    this.locked = false;
     this.layout();
     this.scatter();
     this.render();
@@ -678,6 +690,8 @@ export default function Chapel() {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const [won, setWon] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [timeLeft, setTimeLeft] = useState(TIME_LIMIT);
 
   useEffect(() => {
     let cancelled = false;
@@ -720,9 +734,23 @@ export default function Chapel() {
     };
   }, []);
 
+  // Odpočet času. Po vypršení se hra zamkne.
+  useEffect(() => {
+    if (!ready || won || failed) return;
+    if (timeLeft <= 0) {
+      setFailed(true);
+      gameRef.current?.lock();
+      return;
+    }
+    const id = window.setTimeout(() => setTimeLeft((s) => s - 1), 1000);
+    return () => window.clearTimeout(id);
+  }, [ready, won, failed, timeLeft]);
+
   const restart = () => {
     gameRef.current?.reset();
     setWon(false);
+    setFailed(false);
+    setTimeLeft(TIME_LIMIT);
   };
 
   return (
@@ -731,6 +759,42 @@ export default function Chapel() {
         ref={canvasRef}
         className="absolute inset-0 block h-full w-full cursor-grab touch-none active:cursor-grabbing"
       />
+      {ready && !won && !failed && (
+        <div className="pointer-events-none absolute inset-x-0 top-4 z-10 flex justify-center">
+          <div
+            className={`rounded-full bg-black/50 px-4 py-1.5 text-xl font-bold tabular-nums ${
+              timeLeft <= 10 ? 'text-red-400' : 'text-white'
+            }`}
+          >
+            {timeLeft}
+          </div>
+        </div>
+      )}
+      {failed && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/60">
+          <button
+            type="button"
+            aria-label="Hrát znovu"
+            onClick={restart}
+            className="flex h-16 w-16 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white shadow-lg transition hover:bg-black/80 active:scale-95"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="28"
+              height="28"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+          </button>
+        </div>
+      )}
       {!ready && !error && (
         <div className="absolute inset-0 z-10 grid place-items-center bg-black/50">
           <div className="h-10 w-10 animate-spin rounded-full border-4 border-zinc-600 border-t-white" />
