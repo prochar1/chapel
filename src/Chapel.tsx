@@ -46,7 +46,7 @@ interface Piece {
 // ---------- konfigurace hry ----------
 const COLS = 4; // počet sloupců
 const ROWS = 4; // počet řádků  (COLS * ROWS = počet dílků)
-const JITTER = 0.3; // nepravidelnost dílků (0 = pravidelná mřížka)
+const JITTER = 0.4; // nepravidelnost dílků (0 = pravidelná mřížka)
 const ALPHA_THRESHOLD = 10; // práh průhlednosti
 
 interface MaskEnv {
@@ -755,7 +755,7 @@ export default function Chapel() {
               e.stopPropagation();
               restart();
             }}
-            className="absolute bottom-6 right-6 flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white shadow-lg transition active:scale-95"
+            className="absolute bottom-6 left-6 flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white shadow-lg transition active:scale-95"
           >
             <svg
               xmlns="http://www.w3.org/2000/svg"
