@@ -49,11 +49,6 @@ const ROWS = 4;              // počet řádků  (COLS * ROWS = počet dílků)
 const JITTER = 0.4;          // nepravidelnost dílků (0 = pravidelná mřížka)
 const ALPHA_THRESHOLD = 10;  // práh průhlednosti
 
-function seededRandom(seed: number): number {
-  const x = Math.sin(seed * 12.9898) * 43758.5453;
-  return x - Math.floor(x);
-}
-
 interface MaskEnv {
   mask: Uint8Array;
   canvasW: number;
@@ -168,6 +163,23 @@ function getWeightedCuts(
   return result.slice(0, count + 1);
 }
 
+function randomizeCuts(cuts: number[], minGap: number): number[] {
+  const res = [...cuts];
+  for (let i = 1; i < res.length - 1; i++) {
+    // Náhodný posun, ale s dodržením minimální velikosti buňky (minGap).
+    const left = res[i - 1];
+    const right = cuts[i + 1];
+    const low = left + minGap;
+    const high = right - minGap;
+    if (high <= low) {
+      res[i] = (left + right) / 2;
+      continue;
+    }
+    res[i] = low + Math.random() * (high - low);
+  }
+  return res;
+}
+
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -201,8 +213,11 @@ function buildSlices(
 
   const { bbox } = env;
 
-  const xCuts = getWeightedCuts(env, bbox.x, bbox.width, true, COLS);
-  const yCuts = getWeightedCuts(env, bbox.y, bbox.height, false, ROWS);
+  // Minimální velikost buňky, aby nevznikaly titěrné dílky.
+  const minCellX = (bbox.width / COLS) * 0.4;
+  const minCellY = (bbox.height / ROWS) * 0.4;
+  const xCuts = randomizeCuts(getWeightedCuts(env, bbox.x, bbox.width, true, COLS), minCellX);
+  const yCuts = randomizeCuts(getWeightedCuts(env, bbox.y, bbox.height, false, ROWS), minCellY);
 
   const points: Point[][] = [];
   for (let r = 0; r <= ROWS; r++) {
@@ -215,9 +230,9 @@ function buildSlices(
       if (c > 0 && c < COLS && r > 0 && r < ROWS) {
         const cellW = xCuts[c + 1] - xCuts[c];
         const cellH = yCuts[r + 1] - yCuts[r];
-        const seed = seededRandom(r * 100 + c * 17 + 12345);
-        x += (seed - 0.5) * cellW * jitter;
-        y += (seededRandom(r * 200 + c * 31 + 9876) - 0.5) * cellH * jitter;
+        // Náhodný posun vnitřních rohů – nový nepravidelný tvar při každém načtení.
+        x += (Math.random() - 0.5) * cellW * jitter;
+        y += (Math.random() - 0.5) * cellH * jitter;
       }
 
       points[r][c] = { x, y };
