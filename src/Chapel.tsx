@@ -21,6 +21,7 @@ interface Slice {
   id: number;
   polygon: Point[];
   canvas: HTMLCanvasElement;
+  silhouette: HTMLCanvasElement; // bílá silueta dílku (pro obrys kopírující alfa)
   ox: number; // pozice canvasu dílku v souřadnicích obrázku
   oy: number;
   w: number;
@@ -176,6 +177,18 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function makeSilhouette(canvas: HTMLCanvasElement): HTMLCanvasElement {
+  const s = document.createElement('canvas');
+  s.width = canvas.width;
+  s.height = canvas.height;
+  const g = s.getContext('2d')!;
+  g.drawImage(canvas, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, s.width, s.height);
+  return s;
+}
+
 function buildSlices(
   img: HTMLImageElement,
   opts?: { threshold?: number; jitter?: number },
@@ -256,6 +269,7 @@ function buildSlices(
         id: slices.length + 1,
         polygon,
         canvas,
+        silhouette: makeSilhouette(canvas),
         ox: minX - pad,
         oy: minY - pad,
         w: canvas.width,
@@ -391,8 +405,8 @@ class GameEngine {
     this.canvas.width = Math.round(this.vw * this.dpr);
     this.canvas.height = Math.round(this.vh * this.dpr);
 
-    const maxW = this.vw * 0.76;
-    const maxH = this.vh * 0.74;
+    const maxW = this.vw * 0.64;
+    const maxH = this.vh * 0.6;
     this.scale = Math.max(0.02, Math.min(maxW / this.bbox.width, maxH / this.bbox.height));
     // bbox nemusí začínat v (0,0); korigujeme, ať je kaple přesně uprostřed.
     this.boardLeft = (this.vw - this.bbox.width * this.scale) / 2 - this.bbox.x * this.scale;
@@ -460,36 +474,58 @@ class GameEngine {
     this.placedCount = 0;
     this.zTop = 0;
 
-    const bx0 = this.boardLeft + this.bbox.x * this.scale;
-    const by0 = this.boardTop + this.bbox.y * this.scale;
-    const bx1 = bx0 + this.bbox.width * this.scale;
-    const by1 = by0 + this.bbox.height * this.scale;
+    const gap = 16;
+    const maxPw = Math.max(1, Math.max(...this.slices.map((s) => s.w)) * this.scale);
+    const maxPh = Math.max(1, Math.max(...this.slices.map((s) => s.h)) * this.scale);
+    const cellW = maxPw + gap;
+    const cellH = maxPh + gap;
 
-    const m = Math.min(this.vw, this.vh);
-    for (const s of this.slices) {
-      let sx = 0;
-      let sy = 0;
-      for (let t = 0; t < 40; t++) {
-        const angle = Math.random() * Math.PI * 2;
-        const ring = 0.55 * m * (0.8 + Math.random() * 1.0);
-        const px = this.vw / 2 + Math.cos(angle) * ring;
-        const py = this.vh / 2 + Math.sin(angle) * ring;
-        if (!(px > bx0 - 80 && px < bx1 + 80 && py > by0 - 80 && py < by1 + 80)) {
-          sx = px;
-          sy = py;
-          break;
-        }
-        sx = px;
-        sy = py;
+    // Plocha desky (kaple) s malou rezervou, ať se dílky nepokládají do otvoru.
+    const margin = 16;
+    const bLeft = this.boardLeft + this.bbox.x * this.scale - margin;
+    const bTop = this.boardTop + this.bbox.y * this.scale - margin;
+    const bRight = this.boardLeft + (this.bbox.x + this.bbox.width) * this.scale + margin;
+    const bBottom = this.boardTop + (this.bbox.y + this.bbox.height) * this.scale + margin;
+
+    const cols = Math.max(1, Math.floor((this.vw - gap * 2) / cellW));
+    const rows = Math.max(1, Math.floor((this.vh - gap * 2) / cellH));
+
+    // Buňky mimo desku mají přednost, případný přesah jde do buněk nad deskou.
+    const free: { c: number; r: number }[] = [];
+    const blocked: { c: number; r: number }[] = [];
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x0 = gap + c * cellW;
+        const y0 = gap + r * cellH;
+        const x1 = x0 + maxPw;
+        const y1 = y0 + maxPh;
+        const hitsBoard = !(x1 < bLeft || x0 > bRight || y1 < bTop || y0 > bBottom);
+        (hitsBoard ? blocked : free).push({ c, r });
       }
-
-      const w = s.w * this.scale;
-      const h = s.h * this.scale;
-      sx = Math.min(this.vw - w - 2, Math.max(2, sx));
-      sy = Math.min(this.vh - h - 2, Math.max(2, sy));
-
-      this.pieces.push({ slice: s, sx, sy, placed: false, z: ++this.zTop });
     }
+
+    const slots = [...free, ...blocked];
+    const shuffled = [...this.slices].sort(() => Math.random() - 0.5);
+
+    shuffled.forEach((s, i) => {
+      const slot = slots[i % Math.max(1, slots.length)];
+      const pw = s.w * this.scale;
+      const ph = s.h * this.scale;
+      const x = slot
+        ? gap + slot.c * cellW + (maxPw - pw) / 2
+        : gap + (i % cols) * cellW;
+      const y = slot
+        ? gap + slot.r * cellH + (maxPh - ph) / 2
+        : gap + Math.floor(i / cols) * cellH;
+
+      this.pieces.push({
+        slice: s,
+        sx: Math.min(this.vw - pw - 2, Math.max(2, x)),
+        sy: Math.min(this.vh - ph - 2, Math.max(2, y)),
+        placed: false,
+        z: ++this.zTop,
+      });
+    });
   }
 
   private pointerPos(e: PointerEvent): Point {
@@ -562,18 +598,19 @@ class GameEngine {
       const w = s.w * this.scale;
       const h = s.h * this.scale;
 
-      ctx.save();
-      if (p === this.dragging) {
-        ctx.shadowColor = 'rgba(255,255,255,0.3)';
-        ctx.shadowBlur = 16;
-        ctx.shadowOffsetY = 6;
-      } else if (!p.placed) {
-        ctx.shadowColor = 'rgba(0,0,0,0.45)';
-        ctx.shadowBlur = 10;
-        ctx.shadowOffsetY = 4;
+      // Bílý obrys jen u neumístěných dílků; kopíruje alfa kanál, ne bounding box.
+      if (!p.placed) {
+        const o = 3.5; // tloušťka obrysu v obrazovkových px
+        const d = o * 0.7071;
+        const offs: [number, number][] = [
+          [o, 0], [-o, 0], [0, o], [0, -o],
+          [d, d], [d, -d], [-d, d], [-d, -d],
+        ];
+        for (const [dx, dy] of offs) {
+          ctx.drawImage(s.silhouette, p.sx + dx, p.sy + dy, w, h);
+        }
       }
       ctx.drawImage(s.canvas, p.sx, p.sy, w, h);
-      ctx.restore();
     }
   }
 }
@@ -635,18 +672,35 @@ export default function Chapel() {
   };
 
   return (
-    <div className="app">
-      <canvas ref={canvasRef} className="stage" />
-      {!ready && !error && <div className="loading">Načítám…</div>}
-      {error && <div className="loading">{error}</div>}
+    <div className="fixed inset-0 select-none overflow-hidden bg-zinc-950 text-zinc-100">
+      <canvas
+        ref={canvasRef}
+        className="absolute inset-0 block h-full w-full cursor-grab touch-none active:cursor-grabbing"
+      />
+      {!ready && !error && (
+        <div className="absolute inset-0 z-10 grid place-items-center bg-black/50 text-lg">
+          Načítám…
+        </div>
+      )}
+      {error && (
+        <div className="absolute inset-0 z-10 grid place-items-center bg-black/50 text-lg">
+          {error}
+        </div>
+      )}
       {won && (
-        <div className="overlay" onClick={restart}>
+        <div
+          className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-5 bg-black/80 p-4"
+          onClick={restart}
+        >
           <img
-            className="win"
+            className="max-h-[78vh] max-w-[92vw] rounded-xl shadow-2xl"
             src={import.meta.env.BASE_URL + 'chapel_full.png'}
             alt="Hotová kaple"
           />
-          <button className="again" onClick={restart}>
+          <button
+            className="cursor-pointer rounded-lg bg-emerald-600 px-6 py-3 text-base text-white active:bg-emerald-700"
+            onClick={restart}
+          >
             Hrát znovu
           </button>
         </div>
