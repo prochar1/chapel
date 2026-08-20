@@ -3,7 +3,7 @@
  * Veškerá logika (řezání dílků, vykreslování, ovládání) je uvnitř této komponenty,
  * včetně načítání obrázků a herního enginu. Žádné nastavování zvenčí.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from "react";
 
 interface Point {
   x: number;
@@ -44,10 +44,10 @@ interface Piece {
 }
 
 // ---------- konfigurace hry ----------
-const COLS = 5;              // počet sloupců
-const ROWS = 4;              // počet řádků  (COLS * ROWS = počet dílků)
-const JITTER = 0.4;          // nepravidelnost dílků (0 = pravidelná mřížka)
-const ALPHA_THRESHOLD = 10;  // práh průhlednosti
+const COLS = 4; // počet sloupců
+const ROWS = 4; // počet řádků  (COLS * ROWS = počet dílků)
+const JITTER = 0.3; // nepravidelnost dílků (0 = pravidelná mřížka)
+const ALPHA_THRESHOLD = 10; // práh průhlednosti
 
 interface MaskEnv {
   mask: Uint8Array;
@@ -59,16 +59,19 @@ interface MaskEnv {
 function buildMask(img: HTMLImageElement, threshold: number): MaskEnv | null {
   const w = img.naturalWidth;
   const h = img.naturalHeight;
-  const canvas = document.createElement('canvas');
+  const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0);
 
   const data = ctx.getImageData(0, 0, w, h).data;
   const mask = new Uint8Array(w * h);
 
-  let minX = w, minY = h, maxX = -1, maxY = -1;
+  let minX = w,
+    minY = h,
+    maxX = -1,
+    maxY = -1;
 
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -127,7 +130,8 @@ function getWeightedCuts(
   const cuts: number[] = [start];
 
   if (total <= 0) {
-    for (let i = 1; i < count; i++) cuts.push(Math.round(start + (length * i) / count));
+    for (let i = 1; i < count; i++)
+      cuts.push(Math.round(start + (length * i) / count));
     cuts.push(end + 1);
     return cuts;
   }
@@ -184,19 +188,19 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Nelze načíst obrázek ' + src));
+    img.onerror = () => reject(new Error("Nelze načíst obrázek " + src));
     img.src = src;
   });
 }
 
 function makeSilhouette(canvas: HTMLCanvasElement): HTMLCanvasElement {
-  const s = document.createElement('canvas');
+  const s = document.createElement("canvas");
   s.width = canvas.width;
   s.height = canvas.height;
-  const g = s.getContext('2d')!;
+  const g = s.getContext("2d")!;
   g.drawImage(canvas, 0, 0);
-  g.globalCompositeOperation = 'source-in';
-  g.fillStyle = '#ffffff';
+  g.globalCompositeOperation = "source-in";
+  g.fillStyle = "#ffffff";
   g.fillRect(0, 0, s.width, s.height);
   return s;
 }
@@ -214,10 +218,16 @@ function buildSlices(
   const { bbox } = env;
 
   // Minimální velikost buňky, aby nevznikaly titěrné dílky.
-  const minCellX = (bbox.width / COLS) * 0.4;
-  const minCellY = (bbox.height / ROWS) * 0.4;
-  const xCuts = randomizeCuts(getWeightedCuts(env, bbox.x, bbox.width, true, COLS), minCellX);
-  const yCuts = randomizeCuts(getWeightedCuts(env, bbox.y, bbox.height, false, ROWS), minCellY);
+  const minCellX = (bbox.width / COLS) * 0.7;
+  const minCellY = (bbox.height / ROWS) * 0.7;
+  const xCuts = randomizeCuts(
+    getWeightedCuts(env, bbox.x, bbox.width, true, COLS),
+    minCellX,
+  );
+  const yCuts = randomizeCuts(
+    getWeightedCuts(env, bbox.y, bbox.height, false, ROWS),
+    minCellY,
+  );
 
   const points: Point[][] = [];
   for (let r = 0; r <= ROWS; r++) {
@@ -256,10 +266,10 @@ function buildSlices(
       const maxY = Math.ceil(Math.max(...polygon.map((p) => p.y)));
 
       const pad = 2;
-      const canvas = document.createElement('canvas');
+      const canvas = document.createElement("canvas");
       canvas.width = maxX - minX + pad * 2;
       canvas.height = maxY - minY + pad * 2;
-      const ctx = canvas.getContext('2d')!;
+      const ctx = canvas.getContext("2d")!;
 
       ctx.save();
       ctx.beginPath();
@@ -347,7 +357,7 @@ class GameEngine {
       const ly = Math.floor((y - p.sy) / this.scale);
       if (lx < 0 || ly < 0 || lx >= p.slice.w || ly >= p.slice.h) continue;
       const alpha = p.slice.canvas
-        .getContext('2d', { willReadFrequently: true })!
+        .getContext("2d", { willReadFrequently: true })!
         .getImageData(lx, ly, 1, 1).data[3];
       if (alpha <= 10) continue;
 
@@ -391,7 +401,7 @@ class GameEngine {
     onWin?: () => void,
   ) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d')!;
+    this.ctx = canvas.getContext("2d")!;
     this.bbox = data.bbox;
     this.slices = data.slices;
     this.imgW = data.imageWidth;
@@ -399,21 +409,21 @@ class GameEngine {
     this.bg = bgImage;
     this.onWin = onWin;
 
-    canvas.style.touchAction = 'none';
+    canvas.style.touchAction = "none";
 
-    canvas.addEventListener('pointerdown', this.onPointerDown);
-    window.addEventListener('pointermove', this.onPointerMove);
-    window.addEventListener('pointerup', this.onPointerUp);
-    window.addEventListener('pointercancel', this.onPointerUp);
-    window.addEventListener('resize', this.onResize);
+    canvas.addEventListener("pointerdown", this.onPointerDown);
+    window.addEventListener("pointermove", this.onPointerMove);
+    window.addEventListener("pointerup", this.onPointerUp);
+    window.addEventListener("pointercancel", this.onPointerUp);
+    window.addEventListener("resize", this.onResize);
   }
 
   destroy(): void {
-    this.canvas.removeEventListener('pointerdown', this.onPointerDown);
-    window.removeEventListener('pointermove', this.onPointerMove);
-    window.removeEventListener('pointerup', this.onPointerUp);
-    window.removeEventListener('pointercancel', this.onPointerUp);
-    window.removeEventListener('resize', this.onResize);
+    this.canvas.removeEventListener("pointerdown", this.onPointerDown);
+    window.removeEventListener("pointermove", this.onPointerMove);
+    window.removeEventListener("pointerup", this.onPointerUp);
+    window.removeEventListener("pointercancel", this.onPointerUp);
+    window.removeEventListener("resize", this.onResize);
   }
 
   layout(): void {
@@ -454,10 +464,10 @@ class GameEngine {
   }
 
   private buildGridCanvas(): void {
-    const c = document.createElement('canvas');
+    const c = document.createElement("canvas");
     c.width = this.canvas.width;
     c.height = this.canvas.height;
-    const g = c.getContext('2d')!;
+    const g = c.getContext("2d")!;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     g.clearRect(0, 0, this.vw, this.vh);
 
@@ -466,11 +476,11 @@ class GameEngine {
     const by = this.boardTop + this.bbox.y * this.scale;
     const bw = this.bbox.width * this.scale;
     const bh = this.bbox.height * this.scale;
-    g.fillStyle = 'rgba(16, 18, 22, 0.62)';
+    g.fillStyle = "rgba(16, 18, 22, 0.62)";
     g.fillRect(bx, by, bw, bh);
 
     // Obrysy slotů (mřížka prosvítá dírou v bg.png).
-    g.strokeStyle = 'rgba(255, 255, 255, 0.3)';
+    g.strokeStyle = "rgba(255, 255, 255, 0.3)";
     g.lineWidth = 1;
     for (const s of this.slices) {
       g.beginPath();
@@ -499,8 +509,10 @@ class GameEngine {
     // Zóna kaple (herní plocha) – sem dílky nechceme.
     const zx0 = this.boardLeft + this.bbox.x * this.scale - margin;
     const zy0 = this.boardTop + this.bbox.y * this.scale - margin;
-    const zx1 = this.boardLeft + (this.bbox.x + this.bbox.width) * this.scale + margin;
-    const zy1 = this.boardTop + (this.bbox.y + this.bbox.height) * this.scale + margin;
+    const zx1 =
+      this.boardLeft + (this.bbox.x + this.bbox.width) * this.scale + margin;
+    const zy1 =
+      this.boardTop + (this.bbox.y + this.bbox.height) * this.scale + margin;
 
     const occupied: { x: number; y: number; w: number; h: number }[] = [];
     const shuffled = [...this.slices].sort(() => Math.random() - 0.5);
@@ -524,7 +536,12 @@ class GameEngine {
         let clash = false;
         for (const q of occupied) {
           if (
-            !(x + w + gap < q.x || x > q.x + q.w + gap || y + h + gap < q.y || y > q.y + q.h + gap)
+            !(
+              x + w + gap < q.x ||
+              x > q.x + q.w + gap ||
+              y + h + gap < q.y ||
+              y > q.y + q.h + gap
+            )
           ) {
             clash = true;
             break;
@@ -633,8 +650,14 @@ class GameEngine {
         const o = 3.5; // tloušťka obrysu v obrazovkových px
         const d = o * 0.7071;
         const offs: [number, number][] = [
-          [o, 0], [-o, 0], [0, o], [0, -o],
-          [d, d], [d, -d], [-d, d], [-d, -d],
+          [o, 0],
+          [-o, 0],
+          [0, o],
+          [0, -o],
+          [d, d],
+          [d, -d],
+          [-d, d],
+          [-d, -d],
         ];
         for (const [dx, dy] of offs) {
           ctx.drawImage(s.silhouette, p.sx + dx, p.sy + dy, w, h);
@@ -653,7 +676,7 @@ export default function Chapel() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<GameEngine | null>(null);
   const [ready, setReady] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
   const [won, setWon] = useState(false);
 
   useEffect(() => {
@@ -663,13 +686,13 @@ export default function Chapel() {
       try {
         const base = import.meta.env.BASE_URL;
         const [chapel, bg] = await Promise.all([
-          loadImage(base + 'chapel.png'),
-          loadImage(base + 'bg.png'),
+          loadImage(base + "chapel.png"),
+          loadImage(base + "bg.png"),
         ]);
 
         const data = buildSlices(chapel);
         if (!data) {
-          setError('Obrázek nemá neprůhledné pixely.');
+          setError("Obrázek nemá neprůhledné pixely.");
           return;
         }
 
@@ -683,7 +706,8 @@ export default function Chapel() {
         game.render();
         setReady(true);
       } catch (err) {
-        if (!cancelled) setError(String(err instanceof Error ? err.message : err));
+        if (!cancelled)
+          setError(String(err instanceof Error ? err.message : err));
       }
     })();
 
@@ -708,8 +732,8 @@ export default function Chapel() {
         className="absolute inset-0 block h-full w-full cursor-grab touch-none active:cursor-grabbing"
       />
       {!ready && !error && (
-        <div className="absolute inset-0 z-10 grid place-items-center bg-black/50 text-lg">
-          Načítám…
+        <div className="absolute inset-0 z-10 grid place-items-center bg-black/50">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-zinc-600 border-t-white" />
         </div>
       )}
       {error && (
@@ -718,20 +742,35 @@ export default function Chapel() {
         </div>
       )}
       {won && (
-        <div
-          className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-5 bg-black/80 p-4"
-          onClick={restart}
-        >
+        <div className="absolute inset-0 z-20" onClick={restart}>
           <img
-            className="max-h-[78vh] max-w-[92vw] rounded-xl shadow-2xl"
-            src={import.meta.env.BASE_URL + 'chapel_full.png'}
-            alt="Hotová kaple"
+            className="h-full w-full object-cover"
+            src={import.meta.env.BASE_URL + "chapel_full.png"}
+            alt=""
           />
           <button
-            className="cursor-pointer rounded-lg bg-emerald-600 px-6 py-3 text-base text-white active:bg-emerald-700"
-            onClick={restart}
+            type="button"
+            aria-label="Hrát znovu"
+            onClick={(e) => {
+              e.stopPropagation();
+              restart();
+            }}
+            className="absolute bottom-6 right-6 flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-black/60 text-white shadow-lg transition active:scale-95"
           >
-            Hrát znovu
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
           </button>
         </div>
       )}
