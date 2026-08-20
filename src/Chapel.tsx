@@ -292,6 +292,8 @@ class GameEngine {
   private bbox: BBox;
   private slices: Slice[];
   private bg: HTMLImageElement;
+  private imgW = 0;
+  private imgH = 0;
   private onWin?: () => void;
 
   private vw = 0;
@@ -377,6 +379,8 @@ class GameEngine {
     this.ctx = canvas.getContext('2d')!;
     this.bbox = data.bbox;
     this.slices = data.slices;
+    this.imgW = data.imageWidth;
+    this.imgH = data.imageHeight;
     this.bg = bgImage;
     this.onWin = onWin;
 
@@ -405,12 +409,11 @@ class GameEngine {
     this.canvas.width = Math.round(this.vw * this.dpr);
     this.canvas.height = Math.round(this.vh * this.dpr);
 
-    const maxW = this.vw * 0.64;
-    const maxH = this.vh * 0.6;
-    this.scale = Math.max(0.02, Math.min(maxW / this.bbox.width, maxH / this.bbox.height));
-    // bbox nemusí začínat v (0,0); korigujeme, ať je kaple přesně uprostřed.
-    this.boardLeft = (this.vw - this.bbox.width * this.scale) / 2 - this.bbox.x * this.scale;
-    this.boardTop = (this.vh - this.bbox.height * this.scale) / 2 - this.bbox.y * this.scale;
+    // Celá fotka (1920×1081) se roztáhne přes celý viewport (cover);
+    // kaple v ní zůstane na svém přirozeném místě a velikosti.
+    this.scale = Math.max(0.02, this.vw / this.imgW, this.vh / this.imgH);
+    this.boardLeft = (this.vw - this.imgW * this.scale) / 2;
+    this.boardTop = (this.vh - this.imgH * this.scale) / 2;
 
     const prev = this.geometry;
     for (const p of this.pieces) {
@@ -474,58 +477,66 @@ class GameEngine {
     this.placedCount = 0;
     this.zTop = 0;
 
-    const gap = 16;
-    const maxPw = Math.max(1, Math.max(...this.slices.map((s) => s.w)) * this.scale);
-    const maxPh = Math.max(1, Math.max(...this.slices.map((s) => s.h)) * this.scale);
-    const cellW = maxPw + gap;
-    const cellH = maxPh + gap;
+    const pad = 10;
+    const gap = 6;
+    const margin = 24;
 
-    // Plocha desky (kaple) s malou rezervou, ať se dílky nepokládají do otvoru.
-    const margin = 16;
-    const bLeft = this.boardLeft + this.bbox.x * this.scale - margin;
-    const bTop = this.boardTop + this.bbox.y * this.scale - margin;
-    const bRight = this.boardLeft + (this.bbox.x + this.bbox.width) * this.scale + margin;
-    const bBottom = this.boardTop + (this.bbox.y + this.bbox.height) * this.scale + margin;
+    // Zóna kaple (herní plocha) – sem dílky nechceme.
+    const zx0 = this.boardLeft + this.bbox.x * this.scale - margin;
+    const zy0 = this.boardTop + this.bbox.y * this.scale - margin;
+    const zx1 = this.boardLeft + (this.bbox.x + this.bbox.width) * this.scale + margin;
+    const zy1 = this.boardTop + (this.bbox.y + this.bbox.height) * this.scale + margin;
 
-    const cols = Math.max(1, Math.floor((this.vw - gap * 2) / cellW));
-    const rows = Math.max(1, Math.floor((this.vh - gap * 2) / cellH));
-
-    // Buňky mimo desku mají přednost, případný přesah jde do buněk nad deskou.
-    const free: { c: number; r: number }[] = [];
-    const blocked: { c: number; r: number }[] = [];
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const x0 = gap + c * cellW;
-        const y0 = gap + r * cellH;
-        const x1 = x0 + maxPw;
-        const y1 = y0 + maxPh;
-        const hitsBoard = !(x1 < bLeft || x0 > bRight || y1 < bTop || y0 > bBottom);
-        (hitsBoard ? blocked : free).push({ c, r });
-      }
-    }
-
-    const slots = [...free, ...blocked];
+    const occupied: { x: number; y: number; w: number; h: number }[] = [];
     const shuffled = [...this.slices].sort(() => Math.random() - 0.5);
 
-    shuffled.forEach((s, i) => {
-      const slot = slots[i % Math.max(1, slots.length)];
-      const pw = s.w * this.scale;
-      const ph = s.h * this.scale;
-      const x = slot
-        ? gap + slot.c * cellW + (maxPw - pw) / 2
-        : gap + (i % cols) * cellW;
-      const y = slot
-        ? gap + slot.r * cellH + (maxPh - ph) / 2
-        : gap + Math.floor(i / cols) * cellH;
+    for (const s of shuffled) {
+      const w = s.w * this.scale;
+      const h = s.h * this.scale;
 
-      this.pieces.push({
-        slice: s,
-        sx: Math.min(this.vw - pw - 2, Math.max(2, x)),
-        sy: Math.min(this.vh - ph - 2, Math.max(2, y)),
-        placed: false,
-        z: ++this.zTop,
-      });
-    });
+      let sx = pad;
+      let sy = pad;
+      let settled = false;
+
+      for (let attempt = 0; attempt < 80 && !settled; attempt++) {
+        const x = pad + Math.random() * Math.max(1, this.vw - w - pad * 2);
+        const y = pad + Math.random() * Math.max(1, this.vh - h - pad * 2);
+
+        // Ne do zóny kaple.
+        if (!(x + w < zx0 || x > zx1 || y + h < zy0 || y > zy1)) continue;
+
+        // Nepřekrývat ostatní dílky.
+        let clash = false;
+        for (const q of occupied) {
+          if (
+            !(x + w + gap < q.x || x > q.x + q.w + gap || y + h + gap < q.y || y > q.y + q.h + gap)
+          ) {
+            clash = true;
+            break;
+          }
+        }
+        if (clash) continue;
+
+        sx = x;
+        sy = y;
+        settled = true;
+      }
+
+      if (!settled) {
+        // Záchrana: náhodně, ale mimo zónu kaple (posun nad/pod ni).
+        sx = pad + Math.random() * Math.max(1, this.vw - w - pad * 2);
+        sy = pad + Math.random() * Math.max(1, this.vh - h - pad * 2);
+        if (!(sx + w < zx0 || sx > zx1 || sy + h < zy0 || sy > zy1)) {
+          sy = zy0 - h - pad > pad ? zy0 - h - pad : zy1 + pad;
+        }
+      }
+
+      sx = Math.min(this.vw - w - 4, Math.max(4, sx));
+      sy = Math.min(this.vh - h - 4, Math.max(4, sy));
+
+      occupied.push({ x: sx, y: sy, w, h });
+      this.pieces.push({ slice: s, sx, sy, placed: false, z: ++this.zTop });
+    }
   }
 
   private pointerPos(e: PointerEvent): Point {
@@ -592,7 +603,11 @@ class GameEngine {
     );
 
     // 3) dílky navrchu
-    const order = [...this.pieces].sort((a, b) => a.z - b.z);
+    const order = [...this.pieces].sort((a, b) => {
+      // Umístěné dílky jdou vždy dolů, neumístěné nad ně; mezi neumístěnými podle z.
+      if (a.placed !== b.placed) return a.placed ? -1 : 1;
+      return a.z - b.z;
+    });
     for (const p of order) {
       const s = p.slice;
       const w = s.w * this.scale;
